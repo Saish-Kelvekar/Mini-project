@@ -1,8 +1,25 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 
 const TYPES = ['technical', 'cultural', 'academic', 'extracurricular'];
-const EMPTY = { name: '', type: '', durationHours: '', judgesRequired: '', resourcesRequired: '', preferredVenue: '', preferredDate: '' };
+const EMPTY = { name: '', type: '', durationHours: '', judgesRequired: '', resourcesRequired: '', preferredVenue: '', preferredDate: '', preferredStartTime: '' };
+
+function fromEvent(ev) {
+  if (!ev) return EMPTY;
+  const hrs = ev.durationHours != null
+    ? String(ev.durationHours)
+    : (ev.durationMinutes != null ? String(Number((ev.durationMinutes / 60).toFixed(2))) : '');
+  return {
+    name: ev.name || '',
+    type: ev.type || '',
+    durationHours: hrs,
+    judgesRequired: ev.judgesRequired != null ? String(ev.judgesRequired) : '',
+    resourcesRequired: ev.resourcesRequired || '',
+    preferredVenue: ev.preferredVenue || '',
+    preferredDate: ev.preferredDate || '',
+    preferredStartTime: ev.preferredStartTime || '',
+  };
+}
 
 // Client-side checks mirror the server rules so people get instant feedback (server still re-validates).
 function check(v) {
@@ -14,16 +31,23 @@ function check(v) {
   const j = Number(v.judgesRequired);
   if (v.judgesRequired === '' || !Number.isInteger(j) || j < 0 || j > 10) e.judgesRequired = 'Enter whole judges, 0 to 10.';
   if (v.preferredDate && !/^\d{4}-\d{2}-\d{2}$/.test(v.preferredDate)) e.preferredDate = 'Use the format YYYY-MM-DD.';
+  if (v.preferredStartTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v.preferredStartTime)) e.preferredStartTime = 'Use 24-hour format HH:MM.';
   if (v.resourcesRequired && v.resourcesRequired.length > 500) e.resourcesRequired = 'Resources description must be 500 characters or fewer.';
   return e;
 }
 
-export default function EventForm({ goTo }) {
-  const [v, setV] = useState(EMPTY);
+export default function EventForm({ goTo, editEvent = null, onClearEdit }) {
+  const [v, setV] = useState(() => fromEvent(editEvent));
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
+
+  useEffect(() => {
+    setV(fromEvent(editEvent));
+    setErrors({});
+    setFormError('');
+  }, [editEvent]);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -38,7 +62,12 @@ export default function EventForm({ goTo }) {
         durationHours: Number(v.durationHours),
         durationMinutes: Math.round(Number(v.durationHours) * 60),
       };
-      await api.createEvent(payload);
+      if (editEvent) {
+        await api.updateEvent(editEvent.id, payload);
+        if (onClearEdit) onClearEdit();
+      } else {
+        await api.createEvent(payload);
+      }
       goTo('events');
     } catch (err) {
       setErrors(err.fields || {});
@@ -57,7 +86,7 @@ export default function EventForm({ goTo }) {
 
   return (
     <section className="panel form-panel">
-      <h2>Submit an event proposal</h2>
+      <h2>{editEvent ? `Edit event: ${editEvent.name}` : 'Submit an event proposal'}</h2>
       {formError && <p className="alert" role="alert">{formError}</p>}
       <form onSubmit={submit} noValidate>
         {field('name', 'Event name', <input value={v.name} onChange={set('name')} />)}
@@ -75,11 +104,24 @@ export default function EventForm({ goTo }) {
         {field('resourcesRequired', 'Resources required',
           <textarea rows="3" placeholder="e.g., Projector, Audio/Mic system, Whiteboard" value={v.resourcesRequired} onChange={set('resourcesRequired')} />,
           'List equipment, hardware resources needed')}
+        {field('preferredVenue', 'Preferred venue (optional)',
+          <input placeholder="e.g. Main Auditorium, Seminar Hall, Lab 1" value={v.preferredVenue} onChange={set('preferredVenue')} />)}
         <div className="row">
-          {field('preferredVenue', 'Preferred venue (optional)', <input value={v.preferredVenue} onChange={set('preferredVenue')} />)}
-          {field('preferredDate', 'Preferred date (optional)', <input placeholder="YYYY-MM-DD" value={v.preferredDate} onChange={set('preferredDate')} />)}
+          {field('preferredDate', 'Preferred date (optional)', <input type="date" value={v.preferredDate} onChange={set('preferredDate')} />)}
+          {field('preferredStartTime', 'Preferred start time (optional)',
+            <input type="time" value={v.preferredStartTime} onChange={set('preferredStartTime')} />,
+            '24-hour format (e.g. 10:00); leave blank for auto-slot')}
         </div>
-        <button className="primary" disabled={busy}>{busy ? 'Submitting…' : 'Submit proposal'}</button>
+        <div className="actions">
+          <button className="primary" disabled={busy}>
+            {busy ? (editEvent ? 'Saving…' : 'Submitting…') : (editEvent ? 'Save changes' : 'Submit proposal')}
+          </button>
+          {editEvent && (
+            <button type="button" onClick={() => { if (onClearEdit) onClearEdit(); goTo('events'); }}>
+              Cancel
+            </button>
+          )}
+        </div>
       </form>
     </section>
   );

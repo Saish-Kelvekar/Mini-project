@@ -30,12 +30,16 @@ function validateEvent(body = {}) {
 
   const date = typeof body.preferredDate === 'string' ? body.preferredDate.trim() : '';
   if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) errors.preferredDate = 'Use the format YYYY-MM-DD.';
+  // Optional start time for the event (HH:MM 24h)
+  const startTime = typeof body.preferredStartTime === 'string' ? body.preferredStartTime.trim() : '';
+  if (startTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) errors.preferredStartTime = 'Use 24‑hour format HH:MM.';
 
   const resources = typeof body.resourcesRequired === 'string' ? body.resourcesRequired.trim() : '';
   if (resources.length > 500) errors.resourcesRequired = 'Resources description must be 500 characters or fewer.';
 
   const value = { name, type: body.type, durationMinutes, durationHours, judgesRequired: judges,
-                  preferredVenue: venue, preferredDate: date, resourcesRequired: resources };
+                  preferredVenue: venue, preferredDate: date, preferredStartTime: startTime,
+                  resourcesRequired: resources };
   return { errors, value, ok: Object.keys(errors).length === 0 };
 }
 

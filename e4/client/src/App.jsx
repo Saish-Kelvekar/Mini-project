@@ -1,24 +1,27 @@
 import { useEffect, useState } from 'react';
 import { api, setToken, setUnauthorizedHandler } from './api.js';
 import Login from './pages/Login.jsx';
+import AdminOverview from './pages/AdminOverview.jsx';
 import Events from './pages/Events.jsx';
 import EventForm from './pages/EventForm.jsx';
+import RegistrationForm from './pages/RegistrationForm.jsx';
 import Timetable from './pages/Timetable.jsx';
 import Schedule from './pages/Schedule.jsx';
 import Audit from './pages/Audit.jsx';
 
 // Role-scoped navigation: each role only gets the screens its API permissions allow.
 const VIEWS = {
-  events:    { label: 'Events',        component: Events },
-  new:       { label: 'New event',     component: EventForm },
-  timetable: { label: 'Timetable',     component: Timetable },
-  schedule:  { label: 'My schedule',   component: Schedule },
-  audit:     { label: 'Access log',    component: Audit },
+  overview:  { label: 'Overview',              component: AdminOverview },
+  events:    { label: 'Events',                component: Events },
+  new:       { label: 'New event',             component: EventForm },
+  timetable: { label: 'Calendar & Timetable',  component: Timetable },
+  schedule:  { label: 'My schedule',           component: Schedule },
+  audit:     { label: 'Access & Judge Log',    component: Audit },
 };
 const NAV = {
-  admin:       ['events', 'timetable', 'audit'],
-  coordinator: ['events', 'new'],
-  judge:       ['schedule'],
+  admin:       ['overview', 'events', 'timetable', 'audit'],
+  coordinator: ['events', 'new', 'timetable'],
+  judge:       ['schedule', 'events'],
   student:     ['events', 'timetable'],
 };
 
@@ -33,14 +36,20 @@ export default function App() {
     }
   });
   const [view, setView] = useState(null);
+  const [editingEvent, setEditingEvent] = useState(null);
+  const [registeringEvent, setRegisteringEvent] = useState(null);
   const [notice, setNotice] = useState('');
   const [successToast, setSuccessToast] = useState('');
 
   const signOut = (message = '') => {
+    if (!message && session?.token) {
+      api.logout().catch(() => {});
+    }
     setToken(null);
     sessionStorage.removeItem('session');
     setSession(null);
     setView(null);
+    setEditingEvent(null);
     setNotice(message);
     setSuccessToast('');
   };
@@ -71,6 +80,23 @@ export default function App() {
   const current = nav.includes(view) ? view : nav[0];
   const View = VIEWS[current].component;
 
+  const handleNav = (nextView) => {
+    if (nextView === 'new') setEditingEvent(null);
+    setView(nextView);
+  };
+
+  const startEditEvent = (ev) => {
+    setEditingEvent(ev);
+    setView('new');
+  };
+
+  const startRegister = (ev) => {
+    setRegisteringEvent(ev);
+    setView('register');
+  };
+
+  const isRegisterView = user.role === 'student' && view === 'register' && registeringEvent;
+
   return (
     <div className="shell">
       {successToast && (
@@ -83,19 +109,35 @@ export default function App() {
         <div className="brand"><span className="mark" aria-hidden="true" />Event Scheduler</div>
         <nav aria-label="Main">
           {nav.map((key) => (
-            <button key={key} className={key === current ? 'tab active' : 'tab'} onClick={() => setView(key)}>
-              {VIEWS[key].label}
+            <button key={key} className={key === current ? 'tab active' : 'tab'} onClick={() => handleNav(key)}>
+              {key === 'new' && editingEvent ? 'Edit event' : VIEWS[key].label}
             </button>
           ))}
         </nav>
         <div className="who">
-          <span>{user.name}</span>
+          <span>{user.name} <small style={{ opacity: 0.8 }}>({user.email})</small></span>
           <span className={`role role-${user.role}`}>{user.role}</span>
           <button className="link" onClick={() => signOut()}>Sign out</button>
         </div>
       </header>
       <main>
-        <View user={user} goTo={setView} />
+        {isRegisterView ? (
+          <RegistrationForm
+            user={user}
+            event={registeringEvent}
+            goTo={(next) => { setRegisteringEvent(null); handleNav(next); }}
+            onRegistered={(msg) => setSuccessToast(msg)}
+          />
+        ) : (
+          <View
+            user={user}
+            goTo={handleNav}
+            editEvent={current === 'new' ? editingEvent : null}
+            onEditEvent={startEditEvent}
+            onClearEdit={() => setEditingEvent(null)}
+            onStartRegister={startRegister}
+          />
+        )}
       </main>
     </div>
   );

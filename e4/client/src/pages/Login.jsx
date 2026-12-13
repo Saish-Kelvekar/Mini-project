@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 
-// Quick-fill test accounts. These exist ONLY in development builds (import.meta.env.DEV is false in `npm run build`).
-// Passwords match server/src/users.js and are never printed on the page.
+// Quick-fill test accounts.
 const DEV_ACCOUNTS = [
-  ['Admin',       'admin@college.test',   'Admin@2026'],
-  ['Coordinator', 'coord1@college.test',  'Coord1@2026'],
-  ['Judge',       'judge@college.test',   'Judge@2026'],
-  ['Student',     'student@college.test', 'Student@2026'],
+  ['Admin',         'admin@college.test',   'Admin@2026'],
+  ['Coordinator 1', 'coord1@college.test',  'Coord1@2026'],
+  ['Coordinator 2', 'coord2@college.test',  'Coord2@2026'],
+  ['Judge 1',       'judge@college.test',   'Judge@2026'],
+  ['Judge 2',       'judge2@college.test',  'Judge2@2026'],
+  ['Judge 3',       'judge3@college.test',  'Judge3@2026'],
+  ['Judge 4',       'judge4@college.test',  'Judge4@2026'],
+  ['Judge 5',       'judge5@college.test',  'Judge5@2026'],
+  ['Student',       'student@college.test', 'Student@2026'],
 ];
 
 // Decorative timetable: columns are venues, blocks are events, the gap is a free slot.
@@ -92,19 +96,17 @@ export default function Login({ onSignIn, notice }) {
           </label>
           <button className="primary wide" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
 
-          {import.meta.env.DEV && (
-            <div className="dev-box">
-              <p className="muted">Development only: fill in a test account</p>
-              <div className="chips">
-                {DEV_ACCOUNTS.map(([label, mail, pw]) => (
-                  <button type="button" key={mail} className="chip"
-                          onClick={() => { setEmail(mail); setPassword(pw); }}>
-                    {label}
-                  </button>
-                ))}
-              </div>
+          <div className="dev-box">
+            <p className="muted">Quick fill a test account:</p>
+            <div className="chips">
+              {DEV_ACCOUNTS.map(([label, mail, pw]) => (
+                <button type="button" key={mail} className="chip"
+                        onClick={() => { setEmail(mail); setPassword(pw); }}>
+                  {label}
+                </button>
+              ))}
             </div>
-          )}
+          </div>
         </form>
       </section>
     </div>

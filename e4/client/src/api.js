@@ -29,13 +29,22 @@ async function request(method, path, body) {
 
 export const api = {
   login: (email, password) => request('POST', '/auth/login', { email, password }),
+  logout: () => request('POST', '/auth/logout'),
+  adminOverview: () => request('GET', '/admin/overview'),
   events: () => request('GET', '/events'),
   createEvent: (e) => request('POST', '/events', e),
-  registerEvent: (id) => request('POST', `/events/${id}/register`),
+  updateEvent: (id, e) => request('PUT', `/events/${id}`, e),
+  setEventStatus: (id, status, remarks = '') => request('PATCH', `/events/${id}/status`, { status, remarks }),
+  updateEventTiming: (id, timing) => request('PATCH', `/events/${id}/timing`, timing),
+  cancelEvent: (id) => request('POST', `/events/${id}/cancel`),
+  deleteEvent: (id) => request('DELETE', `/events/${id}`),
+  registerEvent: (id, details) => request('POST', `/events/${id}/register`, details),
   unregisterEvent: (id) => request('DELETE', `/events/${id}/register`),
   timetable: () => request('GET', '/timetable'),
   generate: () => request('POST', '/timetable/generate'),
   publish: () => request('POST', '/timetable/publish'),
   mySchedule: () => request('GET', '/schedule/me'),
   audit: () => request('GET', '/audit'),
+  notifications: () => request('GET', '/notifications'),
+  markNotificationsRead: (id) => request('POST', '/notifications/read', id ? { id } : {}),
 };

@@ -1,0 +1,18 @@
+{
+  "name": "college-event-scheduler",
+  "version": "1.0.0",
+  "description": "Unified College Fest Event Scheduler — E1 Timetable + E2 Resource + E3 PostgreSQL DBMS + E4 Web Interface",
+  "private": true,
+  "scripts": {
+    "start": "node e4/server/src/index.js",
+    "test": "node --test test/integrated.test.js e1/e1.test.js e4/server/test/*.test.js && npm test --prefix e3",
+    "test:integration": "node --test test/integrated.test.js",
+    "test:e1": "node --test e1/e1.test.js",
+    "test:e3": "npm test --prefix e3",
+    "test:api": "node --test e4/server/test/*.test.js",
+    "build": "npm run build --prefix e4/client",
+    "dev:server": "npm start --prefix e4/server",
+    "dev:client": "npm run dev --prefix e4/client"
+  },
+  "keywords": ["event-scheduler", "timetable-engine", "concurrency-mutex", "jwt-auth", "postgresql"]
+}
