@@ -33,7 +33,29 @@ const JWT_SECRET = process.env.JWT_SECRET || 'dev-only-secret-change-me';
 function createApp(options = {}) {
   const app = express();
   const store = createStore();
+  const pg = options.pg || null;
+  if (options.initialState) {
+    Object.assign(store.state, options.initialState);
+  }
+  const persist = () => {
+    if (pg) pg.saveState(store.state);
+  };
+  const origLogAudit = store.logAudit.bind(store);
+  store.logAudit = (entry) => {
+    origLogAudit(entry);
+    if (pg) pg.logAuditRow({ action: entry.action, endpoint: entry.action, result: entry.result });
+    persist();
+  };
   app.use(express.json());
+
+  app.use((req, res, next) => {
+    if (pg && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+      res.on('finish', () => {
+        if (res.statusCode < 400) persist();
+      });
+    }
+    next();
+  });
 
   // Transparently support both /api/* requests (from React client) and /* requests (from direct API/tests)
   app.use((req, res, next) => {
@@ -489,7 +511,7 @@ function createApp(options = {}) {
     return store.state.timetable;
   };
 
-  if (options.seed) {
+  if (options.seed && !options.initialState) {
     SEED_EVENTS.forEach((ev, idx) => {
       const { ownerId, ...fields } = ev;
       const created = store.addEvent(fields, ownerId);
@@ -510,6 +532,7 @@ function createApp(options = {}) {
         });
       }
     });
+    if (pg) persist();
   }
 
   app.post('/timetable/generate', guard('POST /timetable/generate'), (req, res) => {

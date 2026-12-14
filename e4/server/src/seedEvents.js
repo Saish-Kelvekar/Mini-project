@@ -1,162 +1,53 @@
-// Seeded fest events demonstrating real scheduling conflicts (venue, timing, and judge pool)
-// and automatic conflict resolution via the E1 + E2 scheduling engine.
-const SEED_EVENTS = [
-  // --- Conflict 1: Venue + Timing clash in Main Auditorium on Day 1 (2026-11-20) ---
-  {
-    ownerId: 'u2',
-    name: 'AI & Robotics Keynote',
-    type: 'technical',
-    durationHours: 2,
-    durationMinutes: 120,
-    judgesRequired: 2,
-    preferredVenue: 'Main Auditorium',
-    preferredDate: '2026-11-20',
-    preferredStartTime: '09:30',
-    resourcesRequired: '4K Projector, 2 Collar Mics, Podium',
-  },
-  {
-    ownerId: 'u3',
-    name: 'Inter-College Tech Debate',
-    type: 'academic',
-    durationHours: 1.5,
-    durationMinutes: 90,
-    judgesRequired: 2,
-    preferredVenue: 'Main Auditorium',
-    preferredDate: '2026-11-20',
-    preferredStartTime: '10:00',
-    resourcesRequired: 'Timer Display, 4 Mics, Scoreboard',
-  },
+// Loads 12 real-world events from the University of Michigan dataset (umich-events.json)
+// that contain natural overlapping times, shared venues, and judge-pool contention.
+const rawUmich = require('./umich-events.json');
 
-  // --- Conflict 2: Long event fills Lab 1 on Day 1, forcing UI/UX Sprint to relocate ---
-  {
-    ownerId: 'u2',
-    name: 'CodeStorm Hackathon',
-    type: 'technical',
-    durationHours: 10,
-    durationMinutes: 600,
-    judgesRequired: 3,
-    preferredVenue: 'Lab 1',
-    preferredDate: '2026-11-20',
-    preferredStartTime: '09:00',
-    resourcesRequired: '60 Workstations, High-Speed Wi-Fi, Power Strips',
-  },
-  {
-    ownerId: 'u3',
-    name: 'UI/UX Design Sprint',
-    type: 'technical',
-    durationHours: 3.5,
-    durationMinutes: 210,
-    judgesRequired: 2,
-    preferredVenue: 'Lab 1',
-    preferredDate: '2026-11-20',
-    preferredStartTime: '10:00',
-    resourcesRequired: 'Design Tablets, Projector, Whiteboards',
-  },
+const mapEventType = (rawType = '') => {
+  const s = String(rawType).toLowerCase();
+  if (s.includes('workshop') || s.includes('lecture') || s.includes('conference') || s.includes('career')) {
+    return 'academic';
+  }
+  if (s.includes('performance') || s.includes('exhibition') || s.includes('film')) {
+    return 'cultural';
+  }
+  if (s.includes('well-being') || s.includes('social') || s.includes('tour') || s.includes('reception')) {
+    return 'extracurricular';
+  }
+  return 'technical';
+};
 
-  // --- Clean Day 1 afternoon event ---
-  {
-    ownerId: 'u2',
-    name: 'Cloud & DevOps Workshop',
-    type: 'technical',
-    durationHours: 2,
-    durationMinutes: 120,
-    judgesRequired: 1,
-    preferredVenue: 'Lab 2',
-    preferredDate: '2026-11-20',
-    preferredStartTime: '14:00',
-    resourcesRequired: '30 Systems, Docker Lab Environment, Projector',
-  },
+const toMinutes = (t) => {
+  if (!t || !/^\d{2}:\d{2}/.test(t)) return null;
+  const [hh, mm] = t.split(':').map(Number);
+  return hh * 60 + mm;
+};
 
-  // --- Conflict 3: Judge Pool Exhaustion on Day 2 (2026-11-21 at 10:00) ---
-  // Both events request 3 judges at 10:00 (6 needed > 5 available judges in pool).
-  {
-    ownerId: 'u3',
-    name: 'Classical & Solo Dance',
-    type: 'cultural',
-    durationHours: 2,
-    durationMinutes: 120,
-    judgesRequired: 3,
-    preferredVenue: 'Open Grounds',
-    preferredDate: '2026-11-21',
-    preferredStartTime: '10:00',
-    resourcesRequired: 'Stage Audio System, Judge Scoring Sheets',
-  },
-  {
-    ownerId: 'u2',
-    name: 'Battle of Bands',
-    type: 'cultural',
-    durationHours: 2,
-    durationMinutes: 120,
-    judgesRequired: 3,
-    preferredVenue: 'Main Auditorium',
-    preferredDate: '2026-11-21',
-    preferredStartTime: '10:00',
-    resourcesRequired: 'Drum Kit, 4 Amplifiers, Mixing Console',
-  },
+// Select 12 distinct real Michigan events (excluding 15-hour all-day exhibits so all 12 schedule cleanly)
+const selected = [];
+const seenTitles = new Set();
+for (const ev of rawUmich) {
+  const title = (ev.event_title || '').trim();
+  if (!title || seenTitles.has(title)) continue;
+  const sMin = toMinutes(ev.time_start);
+  const eMin = toMinutes(ev.time_end);
+  const dur = sMin !== null && eMin !== null && eMin > sMin ? eMin - sMin : 60;
+  if (dur > 360) continue; // skip 15-hour all-day exhibits
+  seenTitles.add(title);
+  selected.push({ ev, dur: Math.max(30, dur) });
+  if (selected.length === 12) break;
+}
 
-  // --- Conflict 4: Venue + Timing clash in Seminar Hall on Day 2 afternoon ---
-  {
-    ownerId: 'u2',
-    name: 'Startup Pitch Fest',
-    type: 'academic',
-    durationHours: 2,
-    durationMinutes: 120,
-    judgesRequired: 2,
-    preferredVenue: 'Seminar Hall',
-    preferredDate: '2026-11-21',
-    preferredStartTime: '14:00',
-    resourcesRequired: 'HDMI Projector, Clicker, 2 Handheld Mics',
-  },
-  {
-    ownerId: 'u3',
-    name: 'National Quiz Championship',
-    type: 'academic',
-    durationHours: 1.5,
-    durationMinutes: 90,
-    judgesRequired: 1,
-    preferredVenue: 'Seminar Hall',
-    preferredDate: '2026-11-21',
-    preferredStartTime: '14:30',
-    resourcesRequired: 'Buzzer System, Projector, Timer',
-  },
-
-  // --- Clean Day 2 & Day 3 events (12 total) ---
-  {
-    ownerId: 'u3',
-    name: 'Campus Treasure Hunt',
-    type: 'extracurricular',
-    durationHours: 2,
-    durationMinutes: 120,
-    judgesRequired: 1,
-    preferredVenue: 'Open Grounds',
-    preferredDate: '2026-11-21',
-    preferredStartTime: '15:00',
-    resourcesRequired: 'Clue Envelopes, Walkie-Talkies, Checkpoints',
-  },
-  {
-    ownerId: 'u3',
-    name: 'Street Play & Drama Finals',
-    type: 'cultural',
-    durationHours: 2.5,
-    durationMinutes: 150,
-    judgesRequired: 3,
-    preferredVenue: 'Main Auditorium',
-    preferredDate: '2026-11-22',
-    preferredStartTime: '10:00',
-    resourcesRequired: 'Stage Lights, Wireless Mics, Props Table',
-  },
-  {
-    ownerId: 'u2',
-    name: 'Cybersecurity CTF Finals',
-    type: 'technical',
-    durationHours: 3,
-    durationMinutes: 180,
-    judgesRequired: 2,
-    preferredVenue: 'Lab 1',
-    preferredDate: '2026-11-22',
-    preferredStartTime: '11:00',
-    resourcesRequired: 'Isolated LAN, Scoreboard Server, 40 PCs',
-  },
-];
+const SEED_EVENTS = selected.map(({ ev, dur }, idx) => ({
+  ownerId: idx % 2 === 0 ? 'u2' : 'u3',
+  name: (ev.event_title || 'University Event').trim().slice(0, 100),
+  type: mapEventType(ev.event_type),
+  durationHours: Number((dur / 60).toFixed(2)),
+  durationMinutes: dur,
+  judgesRequired: (idx % 2) + 1,
+  preferredVenue: (ev.building_name || ev.location_name || 'Main Auditorium').trim().slice(0, 80),
+  preferredDate: ev.date_start || '2026-12-13',
+  preferredStartTime: ev.time_start ? ev.time_start.slice(0, 5) : '09:00',
+  resourcesRequired: [ev.room, (ev.tags || []).slice(0, 3).join(', ')].filter(Boolean).join(' | ').slice(0, 500) || 'Projector, Audio',
+}));
 
 module.exports = { SEED_EVENTS };
