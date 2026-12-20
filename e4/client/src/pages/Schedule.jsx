@@ -7,6 +7,7 @@ export default function Schedule({ user }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [mode, setMode] = useState('calendar');
+  // Fetch only the published timetable entries assigned to the logged-in judge
   useEffect(() => { api.mySchedule().then(setData).catch((e) => setError(e.message)); }, []);
 
   if (error) return <p className="alert" role="alert">{error}</p>;

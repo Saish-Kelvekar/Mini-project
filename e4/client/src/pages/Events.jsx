@@ -9,6 +9,7 @@ export default function Events({ user, goTo, onEditEvent, onStartRegister }) {
   const [busyId, setBusyId] = useState(null);
   const [toastMsg, setToastMsg] = useState('');
 
+  // Fetch role-scoped events list (plus notifications if user is a coordinator)
   const load = () => {
     api.events().then((d) => setEvents(d.events)).catch((e) => setError(e.message));
     if (user.role === 'coordinator') {
@@ -30,6 +31,7 @@ export default function Events({ user, goTo, onEditEvent, onStartRegister }) {
   }, [toastMsg]);
 
   const handleRegister = async (id) => {
+    // Quick-register student for an event and update local count optimistically
     setBusyId(id);
     setError('');
     try {
@@ -46,6 +48,7 @@ export default function Events({ user, goTo, onEditEvent, onStartRegister }) {
   };
 
   const handleUnregister = async (id) => {
+    // Cancel student's registration for an event
     setBusyId(id);
     setError('');
     try {
@@ -62,6 +65,7 @@ export default function Events({ user, goTo, onEditEvent, onStartRegister }) {
   };
 
   const handleCancel = async (id, name) => {
+    // Confirm and mark an event Cancelled (removes it from active timetable)
     if (!window.confirm(`Cancel event "${name}"? It will be removed from the active schedule and marked Cancelled.`)) return;
     setBusyId(id);
     setError('');
@@ -77,6 +81,7 @@ export default function Events({ user, goTo, onEditEvent, onStartRegister }) {
   };
 
   const handleDelete = async (id, name) => {
+    // Confirm and permanently delete an event from the store
     if (!window.confirm(`Are you sure you want to permanently delete event "${name}"?`)) return;
     setBusyId(id);
     setError('');

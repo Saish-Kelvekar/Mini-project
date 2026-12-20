@@ -5,6 +5,7 @@ const TYPES = ['technical', 'cultural', 'academic', 'extracurricular'];
 const EMPTY = { name: '', type: '', durationHours: '', judgesRequired: '', resourcesRequired: '', preferredVenue: '', preferredDate: '', preferredStartTime: '' };
 
 function fromEvent(ev) {
+  // Pre-fill form fields when editing an existing event, converting minutes to hours if needed
   if (!ev) return EMPTY;
   const hrs = ev.durationHours != null
     ? String(ev.durationHours)
@@ -52,11 +53,13 @@ export default function EventForm({ goTo, editEvent = null, onClearEdit }) {
   const submit = async (e) => {
     e.preventDefault();
     setFormError('');
+    // Run client-side validation before sending to the server
     const local = check(v);
     setErrors(local);
     if (Object.keys(local).length) return;
     setBusy(true);
     try {
+      // Send both durationHours and durationMinutes, then create or update the event
       const payload = {
         ...v,
         durationHours: Number(v.durationHours),

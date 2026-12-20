@@ -76,6 +76,7 @@ async function saveSchedule(versionId, slots) {
   validateSlots(slots);
 
   return withTransaction(async (client) => {
+    // Lock the version row so concurrent saves/publishes cannot interleave
     const version = await repo.getVersionById(versionId, { forUpdate: true }, client);
     if (!version) throw new NotFoundError(`Timetable version ${versionId} not found`);
     if (version.status !== 'Draft') {
@@ -85,8 +86,10 @@ async function saveSchedule(versionId, slots) {
       );
     }
 
+    // Clear previous slots before inserting the new schedule
     await repo.deleteSlotsForVersion(versionId, client);
 
+    // Insert each slot; DB exclusion constraints reject any venue double-booking
     const saved = [];
     for (let i = 0; i < slots.length; i += 1) {
       const s = slots[i];
@@ -159,8 +162,10 @@ async function publishVersion(versionId, publishedBy = null) {
   await detectConflicts(versionId); // step A (throws NotFoundError for an unknown version)
 
   return withTransaction(async (client) => {
+    // Acquire transaction-scoped advisory lock so only one publish runs at a time
     await client.query('SELECT pg_advisory_xact_lock($1)', [PUBLISH_LOCK_KEY]);
 
+    // Lock and verify the version is not already published or empty
     const version = await repo.getVersionById(versionId, { forUpdate: true }, client);
     if (!version) throw new NotFoundError(`Timetable version ${versionId} not found`);
     if (version.status === 'Published') {
@@ -173,6 +178,7 @@ async function publishVersion(versionId, publishedBy = null) {
       });
     }
 
+    // Re-check conflicts inside the publish lock; block if any Critical conflict is still Open
     const conflicts = await detectConflictsIn(client, versionId);
     const blocking = conflicts.filter((c) => c.status === 'Open' && c.severity === 'Critical');
     if (blocking.length > 0) {
@@ -185,6 +191,7 @@ async function publishVersion(versionId, publishedBy = null) {
       );
     }
 
+    // Archive the currently published version and promote this one atomically
     await repo.archivePublishedVersionsExcept(versionId, client);
     return repo.markVersionPublished(versionId, publishedBy, client);
   });

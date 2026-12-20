@@ -43,9 +43,11 @@ export default function Timetable({ user }) {
   const isAdmin = user.role === 'admin';
   const showResources = user.role !== 'student';
 
+  // Fetch role-filtered timetable (students see registered events; judges see assigned; admin sees draft+published)
   const load = () => api.timetable().then((d) => setTt(d.timetable)).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
 
+  // Helper for admin actions (generate / publish) that return an updated timetable
   const act = async (fn) => {
     setError(''); setBusy(true);
     try { setTt((await fn()).timetable); } catch (e) { setError(e.message); } finally { setBusy(false); }

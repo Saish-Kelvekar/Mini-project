@@ -19,6 +19,7 @@ const path = require('path');
 const { E3PersistenceStub } = require('../e3_stub');
 
 function formatTimestamp(numericVal) {
+  // Convert epoch ms into a PostgreSQL-compatible "YYYY-MM-DD HH:MM:SS" timestamp string
   if (typeof numericVal === 'string') return numericVal;
   const d = new Date(numericVal);
   if (isNaN(d.getTime())) return new Date().toISOString().replace('T', ' ').slice(0, 19);
@@ -40,12 +41,14 @@ class E3Adapter {
           this.pool = db.getPool();
         }
       } catch {
+        // Fall back to in-memory stub if E3 PostgreSQL config is unavailable
         this.useFallback = true;
       }
     }
   }
 
   async save(record) {
+    // Use in-memory stub when running without PostgreSQL
     if (this.useFallback || !this.pool) {
       return this.fallbackStub.save(record);
     }
@@ -55,6 +58,7 @@ class E3Adapter {
     const startTime = formatTimestamp(record.start);
     const endTime = formatTimestamp(record.end);
 
+    // Insert all resource allocations for this event inside a single SQL transaction
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -70,6 +74,7 @@ class E3Adapter {
       await client.query('COMMIT');
       return true;
     } catch (err) {
+      // Roll back the entire batch if any insert fails so no partial allocation is persisted
       try { await client.query('ROLLBACK'); } catch {}
       throw err;
     } finally {
@@ -78,6 +83,7 @@ class E3Adapter {
   }
 
   async remove(eventId) {
+    // Delete all persisted allocations for the released event
     if (this.useFallback || !this.pool) {
       return this.fallbackStub.remove(eventId);
     }
@@ -91,6 +97,7 @@ class E3Adapter {
   }
 
   async loadAllocations() {
+    // Query committed allocations from E3 DB (or stub) to restore E2 state on startup
     if (this.useFallback || !this.pool) {
       return this.fallbackStub.loadAllocations();
     }
@@ -112,6 +119,7 @@ class E3Adapter {
   }
 
   async loadResources() {
+    // Load the master list of venues and equipment from E3 DB (or stub)
     if (this.useFallback || !this.pool) {
       return this.fallbackStub.getResourceData();
     }

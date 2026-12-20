@@ -25,11 +25,13 @@ const seed = [
   { id: "u5", name: "Student", email: "student@college.test", role: "student" },
 ];
 
+// Hash each seed password with bcrypt (cost 8) for local auth
 const users = seed.map((u) => ({
   ...u,
   passwordHash: bcrypt.hashSync(DEV_PASSWORDS[u.email], 8),
 }));
 
+// Strip passwordHash before returning user objects to API clients
 const publicUser = ({ id, name, email, role }) => ({ id, name, email, role });
 
 module.exports = { users, publicUser, DEV_PASSWORDS };

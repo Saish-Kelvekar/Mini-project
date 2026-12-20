@@ -26,6 +26,7 @@ export default function RegistrationForm({ user, event, goTo, onRegistered }) {
   const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
 
   const check = () => {
+    // Validate student contact & university details before submitting registration
     const e = {};
     if (v.name.trim().length < 2) e.name = 'Enter your full name.';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email.trim())) e.email = 'Enter a valid email address.';
@@ -38,11 +39,13 @@ export default function RegistrationForm({ user, event, goTo, onRegistered }) {
   const submit = async (e) => {
     e.preventDefault();
     setFormError('');
+    // Abort submit if client-side validation finds errors
     const local = check();
     setErrors(local);
     if (Object.keys(local).length) return;
     setBusy(true);
     try {
+      // Post trimmed student registration details to backend and return to Events page
       await api.registerEvent(event.id, {
         name: v.name.trim(),
         email: v.email.trim(),

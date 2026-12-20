@@ -45,6 +45,7 @@ function mapPgError(err) {
     case '23505': // unique_violation
       return new ConflictError(`Duplicate record: ${msg}`, { ...d, kind: 'duplicate' });
     case '23P01': // exclusion_violation  (double-booking)
+      // PostgreSQL GiST exclusion constraint rejects overlapping time ranges for the same venue+version.
       return new ConflictError(
         `Double-booking rejected: the venue/resource is already booked for an overlapping time. ${err.detail || ''}`.trim(),
         { ...d, kind: 'double_booking' }
@@ -65,6 +66,7 @@ function mapPgError(err) {
       return new ValidationError(`Invalid value: ${msg}`, { ...d, kind: 'invalid_value' });
     case '40001': // serialization_failure
     case '40P01': // deadlock_detected
+      // Transient concurrency failures are marked retryable so the API maps them to HTTP 503.
       return new DatabaseError(`Transaction conflict, please retry: ${msg}`, {
         ...d,
         kind: 'retry',
@@ -80,6 +82,7 @@ function mapPgError(err) {
  * Resolves with fn's return value after COMMIT. Rejects (after ROLLBACK) with a domain error.
  */
 async function withTransaction(fn) {
+  // Check out a dedicated connection so all queries in fn() share one transaction
   const client = await getPool().connect();
   let releaseArg;
   try {
@@ -88,6 +91,7 @@ async function withTransaction(fn) {
     await client.query('COMMIT');
     return result;
   } catch (err) {
+    // Roll back on any error and translate raw PostgreSQL errors into domain errors
     try {
       await client.query('ROLLBACK');
     } catch (rollbackErr) {
@@ -96,6 +100,7 @@ async function withTransaction(fn) {
     }
     throw mapPgError(err);
   } finally {
+    // Always return the client to the pool (or destroy it if rollback failed)
     client.release(releaseArg);
   }
 }

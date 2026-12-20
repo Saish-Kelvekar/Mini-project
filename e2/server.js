@@ -38,11 +38,13 @@ const SEED_RESOURCES = [
 ];
 
 function sendJson(res, statusCode, data) {
+  // Serialize payload as JSON with the given HTTP status code
   res.writeHead(statusCode, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(data));
 }
 
 function parseJsonBody(req) {
+  // Buffer incoming request chunks up to 1 MB and parse as JSON
   return new Promise((resolve, reject) => {
     let body = '';
     req.on('data', chunk => {
@@ -191,6 +193,7 @@ function createServer(engine) {
           holdTimeoutMs: body.holdTimeoutMs
         });
 
+        // Map engine status codes to HTTP status codes
         if (result.status === 'RESERVED') {
           return sendJson(res, 200, result);
         }
@@ -259,6 +262,7 @@ function createServer(engine) {
 }
 
 async function startServer(port = process.env.PORT || 4002) {
+  // Bootstrap resources & persisted allocations before binding the HTTP port
   const { engine, persistence } = await bootstrapEngine();
   const server = createServer(engine);
   return new Promise((resolve) => {

@@ -40,6 +40,7 @@ app.use((err, req, res, next) => {
     return res.status(400).json({ error: { name: 'ValidationError', message: 'Request body is not valid JSON' } });
   }
 
+  // Map domain error classes to standard HTTP status codes
   let status = 500;
   if (err instanceof NotFoundError) status = 404;
   else if (err instanceof ValidationError) status = 400;
@@ -48,6 +49,7 @@ app.use((err, req, res, next) => {
 
   if (status === 500) console.error('[error]', err);
 
+  // Send structured JSON error payload (hide internal stack/details for 500s)
   res.status(status).json({
     error: {
       name: err.name,
@@ -60,6 +62,7 @@ app.use((err, req, res, next) => {
 });
 
 if (require.main === module) {
+  // Start standalone HTTP server and drain the DB pool gracefully on SIGINT/SIGTERM
   const port = parseInt(process.env.PORT || '3000', 10);
   const server = app.listen(port, () => console.log(`Engine 3 listening on http://localhost:${port}/api`));
 

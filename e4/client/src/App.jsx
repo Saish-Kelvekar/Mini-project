@@ -26,6 +26,7 @@ const NAV = {
 };
 
 export default function App() {
+  // Restore existing session from sessionStorage on page reload
   const [session, setSession] = useState(() => {
     try {
       const s = JSON.parse(sessionStorage.getItem('session'));
@@ -42,6 +43,7 @@ export default function App() {
   const [successToast, setSuccessToast] = useState('');
 
   const signOut = (message = '') => {
+    // Notify backend on explicit sign-out, then clear local token and session state
     if (!message && session?.token) {
       api.logout().catch(() => {});
     }
@@ -55,16 +57,19 @@ export default function App() {
   };
 
   useEffect(() => {
+    // Auto-logout whenever any API call returns 401 Unauthorized
     setUnauthorizedHandler(() => signOut('Please sign in to continue.'));
   }, []);
 
   useEffect(() => {
+    // Auto-dismiss success toast notifications after 4 seconds
     if (!successToast) return undefined;
     const t = setTimeout(() => setSuccessToast(''), 4000);
     return () => clearTimeout(t);
   }, [successToast]);
 
   const signIn = (s) => {
+    // Persist JWT + user info and land on the default tab for the user's role
     setToken(s.token);
     sessionStorage.setItem('session', JSON.stringify(s));
     setSession(s);
@@ -73,6 +78,7 @@ export default function App() {
     setSuccessToast(`Signed in successfully as ${s.user.name} (${s.user.role})!`);
   };
 
+  // Show login screen when unauthenticated
   if (!session) return <Login onSignIn={signIn} notice={notice} />;
 
   const { user } = session;

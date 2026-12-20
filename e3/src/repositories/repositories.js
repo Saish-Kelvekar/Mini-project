@@ -157,6 +157,8 @@ async function getVenues(client) {
  * An already active (Registered / Attended) registration is a ConflictError.
  */
 async function registerStudent(studentId, eventId, client) {
+  // ON CONFLICT only updates rows whose status is 'Cancelled'; if already active, PostgreSQL
+  // skips the update and returns 0 rows so we can raise a ConflictError (409) instead of duplicating.
   const { rows } = await query(
     `INSERT INTO registration (student_id, event_id) VALUES ($1, $2)
      ON CONFLICT (event_id, student_id)
@@ -185,6 +187,8 @@ async function submitScore(eventId, judgeId, participantId, points, client) {
     );
     return rows[0];
   } catch (err) {
+    // Inspect constraint name on FK violation (23503) to give a specific message explaining
+    // whether the judge wasn't assigned or the participant wasn't registered.
     if (err.kind === 'foreign_key' && err.constraint) {
       if (err.constraint.includes('judge_id')) {
         throw new ValidationError(`Judge ${judgeId} is not assigned to event ${eventId}`, {
@@ -224,6 +228,7 @@ async function createVersion(versionNo, status = 'Draft', client) {
 
 /** Fetch a version. forUpdate=true takes a row lock (use inside a transaction). */
 async function getVersionById(versionId, { forUpdate = false } = {}, client) {
+  // FOR UPDATE locks the version row until COMMIT/ROLLBACK so concurrent saves or publishes serialize cleanly.
   const { rows } = await query(
     `SELECT * FROM timetable_version WHERE version_id = $1${forUpdate ? ' FOR UPDATE' : ''}`,
     [versionId],

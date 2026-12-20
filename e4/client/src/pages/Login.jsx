@@ -55,11 +55,13 @@ export default function Login({ onSignIn, notice }) {
 
   const submit = async (e) => {
     e.preventDefault();
+    // Require both fields, then authenticate against /api/auth/login
     if (!email || !password) return setToast('Enter your email and password.');
     setBusy(true);
     try {
       onSignIn(await api.login(email, password));
     } catch (err) {
+      // Distinguish HTTP auth failure from network/server-down error
       fail(err.status ? err.message : 'Cannot reach the server. Check that it is running.');
     } finally {
       setBusy(false);

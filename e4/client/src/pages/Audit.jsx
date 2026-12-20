@@ -5,6 +5,7 @@ export default function Audit() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
 
+  // Fetch judge session statuses and recent access/security audit entries on mount
   const load = () => {
     api.audit().then(setData).catch((e) => setError(e.message));
   };

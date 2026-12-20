@@ -11,6 +11,7 @@ export const setToken = (t) => { token = t; };
 export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
 
 async function request(method, path, body) {
+  // Attach JSON content-type and Bearer JWT if a session token is present
   const res = await fetch(`/api${path}`, {
     method,
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -18,6 +19,8 @@ async function request(method, path, body) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    // Only invoke onUnauthorized (auto-logout) when a token was actually sent,
+    // so a 401 on the login form itself doesn't trigger a redundant session-expired redirect.
     if (res.status === 401 && token) onUnauthorized();
     const err = new Error(data.error || 'Something went wrong. Try again.');
     err.status = res.status;

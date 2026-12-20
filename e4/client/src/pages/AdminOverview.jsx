@@ -9,11 +9,13 @@ export default function AdminOverview({ goTo }) {
   const [page, setPage] = useState(0); // 0: Judges, 1: Events, 2: Venues, 3: Resources
   const [editing, setEditing] = useState(null); // { id, name, preferredDate, preferredStartTime, preferredVenue, durationHours, reason }
 
+  // Fetch consolidated admin overview (judges, venues, resources, events, timetable summary)
   const load = () => {
     api.adminOverview().then(setData).catch((e) => setError(e.message));
   };
   useEffect(() => { load(); }, []);
 
+  // Auto-dismiss status toast after 4.5 seconds
   useEffect(() => {
     if (!toast) return undefined;
     const t = setTimeout(() => setToast(''), 4500);
@@ -21,6 +23,7 @@ export default function AdminOverview({ goTo }) {
   }, [toast]);
 
   const handleStatus = async (ev, status) => {
+    // Approve or reject an event proposal and refresh the overview
     setBusyId(ev.id);
     setError('');
     try {
@@ -35,6 +38,7 @@ export default function AdminOverview({ goTo }) {
   };
 
   const openTimeEditor = (ev) => {
+    // Populate inline timing editor with the event's current scheduled or preferred values
     setEditing({
       id: ev.id,
       name: ev.name,
@@ -47,6 +51,7 @@ export default function AdminOverview({ goTo }) {
   };
 
   const saveTiming = async (e) => {
+    // Submit admin timing/venue override, trigger timetable rebuild, and notify coordinator
     e.preventDefault();
     if (!editing) return;
     setBusyId(editing.id);

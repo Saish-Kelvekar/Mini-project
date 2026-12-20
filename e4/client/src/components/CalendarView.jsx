@@ -7,6 +7,7 @@ const MONTHS = [
 ];
 
 function extractIsoDate(raw) {
+  // Pull the YYYY-MM-DD prefix out of strings like "2026-11-20 (Day 1)"
   if (!raw) return '';
   const m = String(raw).match(/\d{4}-\d{2}-\d{2}/);
   return m ? m[0] : '';
@@ -17,6 +18,7 @@ function pad2(n) {
 }
 
 export default function CalendarView({ entries = [], showResources = true }) {
+  // Group timetable entries by ISO date and sort each day's events chronologically
   const byDate = useMemo(() => {
     const map = {};
     for (const en of entries) {
@@ -40,6 +42,7 @@ export default function CalendarView({ entries = [], showResources = true }) {
   });
   const [selectedDate, setSelectedDate] = useState(initialIso);
 
+  // Snap calendar view to the first scheduled fest date if current selection has no events
   useEffect(() => {
     if (sortedDates.length && !sortedDates.includes(selectedDate)) {
       const first = sortedDates[0];
@@ -49,6 +52,7 @@ export default function CalendarView({ entries = [], showResources = true }) {
     }
   }, [sortedDates, selectedDate]);
 
+  // Build 7-column calendar cells (leading blanks + days of month + trailing blanks)
   const { year, month } = cursor;
   const firstWeekday = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();

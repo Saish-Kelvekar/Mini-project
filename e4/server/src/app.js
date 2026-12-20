@@ -58,6 +58,7 @@ function createApp(options = {}) {
   });
 
   // Transparently support both /api/* requests (from React client) and /* requests (from direct API/tests)
+  // by stripping the /api prefix before route matching so every endpoint is defined once.
   app.use((req, res, next) => {
     if (req.url.startsWith('/api/')) {
       req.url = req.url.replace(/^\/api/, '');
@@ -67,9 +68,11 @@ function createApp(options = {}) {
 
   // --- Auth + role enforcement (NFR-04): 401 = not authenticated, 403 = wrong role ---
   const guard = (key) => (req, res, next) => {
+    // Reject requests without a Bearer token immediately with 401 before touching any route logic
     const [scheme, token] = (req.headers.authorization || '').split(' ');
     if (scheme !== 'Bearer' || !token) return res.status(401).json({ error: 'Sign in to continue.' });
 
+    // Pin algorithms to ['HS256'] so tokens signed with 'none' or key-confusion attacks are rejected
     let payload;
     try {
       payload = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
@@ -77,6 +80,8 @@ function createApp(options = {}) {
       return res.status(401).json({ error: 'Your session is invalid or has expired. Sign in again.' });
     }
 
+    // Default-deny RBAC: any route missing from MATRIX resolves to [] and returns 403;
+    // denied attempts are written to the audit log for security monitoring.
     const allowed = MATRIX[key] || []; // not in matrix => denied for everyone
     if (!allowed.includes(payload.role)) {
       store.logAudit({ user: payload.name, role: payload.role, action: key, result: 'DENIED (role)' });
@@ -92,6 +97,7 @@ function createApp(options = {}) {
     // Same message for unknown user and wrong password, so accounts cannot be probed.
     if (!user || !bcrypt.compareSync(String(password || ''), user.passwordHash))
       return res.status(401).json({ error: 'Email or password is incorrect.' });
+    // Sign a 1-hour JWT containing user identity and role, then record session + audit entry
     const token = jwt.sign({ sub: user.id, role: user.role, name: user.name, email: user.email }, JWT_SECRET,
                            { algorithm: 'HS256', expiresIn: '1h' });
     store.recordLogin(user);
@@ -100,6 +106,7 @@ function createApp(options = {}) {
   });
 
   app.post('/auth/logout', guard('POST /auth/logout'), (req, res) => {
+    // Mark user session inactive and write a logout entry to the audit log
     const user = users.find((u) => u.id === req.user.sub);
     store.recordLogout(req.user.sub);
     store.logAudit({
@@ -112,10 +119,12 @@ function createApp(options = {}) {
   });
 
   app.get('/auth/me', guard('GET /auth/me'), (req, res) => {
+    // Return public profile fields for the currently authenticated user
     res.json({ user: publicUser(users.find((u) => u.id === req.user.sub)) });
   });
 
   app.post('/auth/change-password', guard('POST /auth/change-password'), (req, res) => {
+    // Verify current password before hashing and saving the new password
     const { currentPassword, newPassword } = req.body || {};
     const user = users.find((u) => u.id === req.user.sub);
     if (!user || !bcrypt.compareSync(String(currentPassword || ''), user.passwordHash))
@@ -128,6 +137,7 @@ function createApp(options = {}) {
 
   // --- Events (FR-01) ---
   app.get('/events', guard('GET /events'), (req, res) => {
+    // Scope visible events based on the caller's role (coordinator=own, student=published, judge=assigned)
     const { role, sub, name } = req.user;
     let list = store.state.events;
     if (role === 'coordinator') list = list.filter((e) => e.ownerId === sub);
@@ -140,6 +150,8 @@ function createApp(options = {}) {
         return assignedIds.includes(sub) || assignedNames.includes(name);
       });
     }
+    // Strip internal fields (resourcesRequired, status) and registrant PII for students
+    // so students only see public event details and their own registration state.
     const formatted = list.map((e) => {
       const base = {
         ...e,
@@ -159,14 +171,18 @@ function createApp(options = {}) {
   });
 
   app.post('/events', guard('POST /events'), (req, res) => {
+    // Validate proposal payload and create a new event owned by the coordinator
     const { errors, value, ok } = validateEvent(req.body);
     if (!ok) return res.status(400).json({ error: 'Fix the highlighted fields.', errors });
     res.status(201).json({ event: store.addEvent(value, req.user.sub) });
   });
 
   app.put('/events/:id', guard('PUT /events/:id'), (req, res) => {
+    // Enforce ownership for coordinators, validate fields, and re-submit if previously rejected/cancelled
     const ev = store.getEvent(Number(req.params.id));
     if (!ev) return res.status(404).json({ error: 'Event not found.' });
+    // Prevent coordinators from modifying another coordinator's event (IDOR protection)
+    // and log the unauthorized attempt in the audit trail.
     if (req.user.role === 'coordinator' && ev.ownerId !== req.user.sub) {
       store.logAudit({ user: req.user.name, role: req.user.role, action: `PUT /events/${ev.id}`,
                        result: 'DENIED (not owner)' });
@@ -437,6 +453,7 @@ function createApp(options = {}) {
 
   // --- Timetable: E1 generates conflict-free schedule with venue & judge mutual exclusion ---
   const buildAndStoreTimetable = ({ notifyOwnerOnConflict = false } = {}) => {
+    // Exclude cancelled or rejected events before invoking E1
     const schedulableEvents = store.state.events.filter(
       (e) => e.status !== 'Cancelled' && e.status !== 'Rejected',
     );
@@ -462,10 +479,12 @@ function createApp(options = {}) {
       .filter((u) => u.role === 'judge')
       .map((u) => ({ id: u.id, name: u.name, email: u.email }));
 
+    // Run E1 (backed by E2 ResourceEngine) to produce a conflict-free timetable
     const generated = generateTimetable(schedulableEvents, {
       judges: judgeAccounts.length ? judgeAccounts : undefined,
     });
 
+    // Write scheduled slots and assigned judges back onto each event record
     generated.entries.forEach((en) => {
       const ev = store.getEvent(en.eventId);
       if (ev) {
@@ -479,6 +498,7 @@ function createApp(options = {}) {
       }
     });
 
+    // Notify event coordinators whenever E1 had to relocate/shift their event to resolve a conflict
     if (notifyOwnerOnConflict && Array.isArray(generated.conflictsResolved)) {
       for (const c of generated.conflictsResolved) {
         const ev = store.getEvent(c.eventId);

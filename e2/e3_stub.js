@@ -14,6 +14,7 @@
 
 class E3PersistenceStub {
   constructor() {
+    // In-memory store keyed by eventId, plus failure-injection flags for testing rollbacks
     this.records = new Map();
     this.shouldFailSave = false;
     this.shouldFailRemove = false;
@@ -22,16 +23,19 @@ class E3PersistenceStub {
   }
 
   setFailSave(val, reason) {
+    // Toggle simulated DB failure on save() to verify E2 rollback behavior
     this.shouldFailSave = Boolean(val);
     if (reason) this.saveFailureReason = reason;
   }
 
   setFailRemove(val, reason) {
+    // Toggle simulated DB failure on remove() to verify E2 retention behavior
     this.shouldFailRemove = Boolean(val);
     if (reason) this.removeFailureReason = reason;
   }
 
   async save(record) {
+    // Throw if failure injection is active; otherwise store a copy of the committed allocation
     if (this.shouldFailSave) {
       throw new Error(this.saveFailureReason);
     }
@@ -47,6 +51,7 @@ class E3PersistenceStub {
   }
 
   async remove(eventId) {
+    // Throw if failure injection is active; otherwise delete the allocation by eventId
     if (this.shouldFailRemove) {
       throw new Error(this.removeFailureReason);
     }
@@ -59,10 +64,12 @@ class E3PersistenceStub {
   }
 
   async loadAllocations() {
+    // Return all persisted allocations so E2 can rebuild in-memory state on startup
     return Array.from(this.records.values());
   }
 
   async getResourceData() {
+    // Provide default seed venues, judges, and equipment when no live DB is attached
     return [
       { id: 'venue:Main Hall', type: 'Venue', name: 'Main Hall', capacity: 500 },
       { id: 'venue:Auditorium', type: 'Venue', name: 'Auditorium', capacity: 300 },

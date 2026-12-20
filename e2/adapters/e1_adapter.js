@@ -18,6 +18,7 @@
  */
 
 function parseTimeValue(val) {
+  // Normalize numeric timestamps, numeric strings, or ISO date strings into a numeric value
   if (typeof val === 'number') return val;
   if (typeof val === 'string') {
     // If numeric string
@@ -31,6 +32,7 @@ function parseTimeValue(val) {
 
 class E1Adapter {
   constructor(engine) {
+    // Require an initialized ResourceEngine instance to wrap
     if (!engine) throw new Error('ResourceEngine instance required');
     this.engine = engine;
   }
@@ -40,6 +42,7 @@ class E1Adapter {
    * and live E1 client calls.
    */
   async checkAndReserve(params = {}) {
+    // Accept both camelCase (E1) and snake_case (handbook) parameter names
     const eventId = params.eventId ?? params.event_id;
     let resourceIds = [];
 
@@ -66,9 +69,11 @@ class E1Adapter {
       }
     }
 
+    // Delegate atomic locking and overlap check to E2's ResourceEngine
     const result = await this.engine.reserve(eventId, resourceIds, start, end);
 
     if (result.status === 'RESERVED') {
+      // Build a deterministic allocation ID and return fields expected by both E1 and handbook callers
       const sanitized = resourceIds.map(r => String(r).replace(/[^a-zA-Z0-9_-]/g, '_')).join('+');
       const alloc_id = `alloc_${eventId}_${sanitized}_${start}`;
       return {
@@ -83,6 +88,7 @@ class E1Adapter {
     }
 
     if (result.status === 'BUSY') {
+      // Translate BUSY conflict into both E1 and handbook response shapes
       return {
         free: false,
         status: 'BUSY',
@@ -92,6 +98,7 @@ class E1Adapter {
       };
     }
 
+    // Forward any other rejection/error status (e.g. REJECTED, RETRY)
     return {
       free: false,
       status: result.status,

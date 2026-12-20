@@ -36,23 +36,28 @@
 
 class Mutex {
   constructor({ lockTimeoutMs = 5000 } = {}) {
+    // Track lock state, FIFO waiter queue, and default lock timeout
     this.locked = false;
     this.queue = [];
     this.lockTimeoutMs = lockTimeoutMs;
   }
 
   acquire(timeoutMs = this.lockTimeoutMs) {
+    // Fast path: acquire immediately if nobody holds the lock
     if (!this.locked) {
       this.locked = true;
       return Promise.resolve();
     }
 
+    // Slow path: enqueue waiter and optionally arm a timeout timer
     return new Promise((resolve, reject) => {
       let timer = null;
       const entry = { resolve, reject, timedOut: false };
 
       if (timeoutMs > 0 && Number.isFinite(timeoutMs)) {
         timer = setTimeout(() => {
+          // Mark timedOut and splice from queue so release() skips this abandoned waiter instead of
+          // waking a caller whose Promise already rejected (which would leave the lock orphaned)
           entry.timedOut = true;
           const idx = this.queue.indexOf(entry);
           if (idx !== -1) {
@@ -68,6 +73,7 @@ class Mutex {
   }
 
   release() {
+    // Pass the lock to the next non-timed-out waiter, or mark unlocked if none remain
     while (this.queue.length > 0) {
       const next = this.queue.shift();
       if (next.timer) clearTimeout(next.timer);
@@ -82,6 +88,7 @@ class Mutex {
 
 class ResourceEngine {
   constructor(options = {}) {
+    // Store registered resources, in-flight event guards, and hold-expiry timers
     this.resources = new Map();
     this.inFlight = new Set();
     this.holdTimers = new Map();
@@ -91,6 +98,7 @@ class ResourceEngine {
   }
 
   addResource(id, metadata = {}) {
+    // Normalize resource ID and update metadata if already registered, or create a new entry
     const normId = String(id).trim();
     if (this.resources.has(normId)) {
       const existing = this.resources.get(normId);
@@ -112,16 +120,19 @@ class ResourceEngine {
   }
 
   hasResource(id) {
+    // Check whether a normalized resource ID exists in the pool
     if (id === undefined || id === null) return false;
     return this.resources.has(String(id).trim());
   }
 
   getResource(id) {
+    // Return the internal resource record (or null if missing)
     if (id === undefined || id === null) return null;
     return this.resources.get(String(id).trim()) || null;
   }
 
   listResources() {
+    // Return a public summary list of all registered resources
     return Array.from(this.resources.values()).map(r => ({
       id: r.id,
       name: r.name,
@@ -131,11 +142,15 @@ class ResourceEngine {
   }
 
   _normalizeIds(resourceIds) {
+    // Deduplicate (so requesting the same resource twice doesn't self-deadlock) and sort
+    // lexicographically so all callers acquire locks in the same global order
     if (!Array.isArray(resourceIds)) return [];
     return [...new Set(resourceIds.map(id => String(id).trim()))].sort();
   }
 
   async _acquireLocks(orderedIds) {
+    // Acquire mutexes in sorted order; if a later lock times out, immediately unwind already-held
+    // locks so partial lock sets are never left dangling
     const held = [];
     try {
       for (const id of orderedIds) {
@@ -152,6 +167,7 @@ class ResourceEngine {
   }
 
   _releaseLocks(heldIds) {
+    // Release mutexes in reverse acquisition order
     if (!Array.isArray(heldIds)) return;
     for (let i = heldIds.length - 1; i >= 0; i--) {
       const res = this.resources.get(heldIds[i]);
@@ -162,6 +178,8 @@ class ResourceEngine {
   }
 
   overlaps(bookings, start, end, excludeEventId = null) {
+    // Skip bookings belonging to excludeEventId (allows idempotent re-reserve) and ignore expired
+    // RESERVED holds; half-open [start, end) check lets adjacent back-to-back slots succeed
     const now = Date.now();
     for (const b of bookings) {
       if (excludeEventId && b.eventId === excludeEventId) continue;
@@ -174,6 +192,7 @@ class ResourceEngine {
   }
 
   _dropBookings(eventId) {
+    // Remove all bookings (RESERVED or COMMITTED) for an event across all resources
     const normEventId = String(eventId).trim();
     for (const res of this.resources.values()) {
       res.bookings = res.bookings.filter(b => b.eventId !== normEventId);
@@ -181,6 +200,7 @@ class ResourceEngine {
   }
 
   _expireHold(eventId) {
+    // Evict uncommitted RESERVED holds for an event once its TTL expires
     const normEventId = String(eventId).trim();
     for (const res of this.resources.values()) {
       res.bookings = res.bookings.filter(b => !(b.eventId === normEventId && b.state === 'RESERVED'));
@@ -192,6 +212,7 @@ class ResourceEngine {
   }
 
   _cleanExpired() {
+    // Sweep expired RESERVED holds across all resources before checking availability
     const now = Date.now();
     for (const res of this.resources.values()) {
       res.bookings = res.bookings.filter(b => {
@@ -204,6 +225,7 @@ class ResourceEngine {
   }
 
   async reserve(eventId, resourceIds, start, end, options = {}) {
+    // Validate input parameters before acquiring any locks
     if (eventId === undefined || eventId === null || String(eventId).trim() === '') {
       return { status: 'REJECTED', reason: 'Missing or empty eventId' };
     }
@@ -217,6 +239,7 @@ class ResourceEngine {
     const normEventId = String(eventId).trim();
     const orderedIds = this._normalizeIds(resourceIds);
 
+    // Ensure every requested resource exists (or auto-register if options.autoAdd is set)
     for (const id of orderedIds) {
       if (!this.resources.has(id)) {
         if (options.autoAdd) {
@@ -227,6 +250,8 @@ class ResourceEngine {
       }
     }
 
+    // Reject concurrent reserve/commit/release calls for the same eventId so two-phase
+    // state transitions for one event cannot interleave
     if (this.inFlight.has(normEventId)) {
       return { status: 'REJECTED', reason: `Operation already in progress for event ${normEventId}` };
     }
@@ -234,14 +259,17 @@ class ResourceEngine {
 
     let held = [];
     try {
+      // Lock all resources in sorted order; return RETRY if lock acquisition times out
       try {
         held = await this._acquireLocks(orderedIds);
       } catch (err) {
         return { status: 'RETRY', reason: err.message || 'Lock acquisition timeout' };
       }
 
+      // Purge any expired holds so they don't block new reservations
       this._cleanExpired();
 
+      // Check all locked resources for overlapping bookings
       for (const id of orderedIds) {
         const res = this.resources.get(id);
         const clash = this.overlaps(res.bookings, start, end, normEventId);
@@ -254,6 +282,7 @@ class ResourceEngine {
         }
       }
 
+      // Create the temporary RESERVED hold with an expiration timestamp
       const holdMs = options.holdTimeoutMs || this.holdTimeoutMs;
       const now = Date.now();
       const booking = {
@@ -265,12 +294,14 @@ class ResourceEngine {
         expiresAt: now + holdMs
       };
 
+      // Atomically attach the hold to every requested resource
       for (const id of orderedIds) {
         const res = this.resources.get(id);
         res.bookings = res.bookings.filter(b => b.eventId !== normEventId);
         res.bookings.push({ ...booking });
       }
 
+      // Arm a background timer to auto-expire the hold if commit() is not called in time
       if (this.holdTimers.has(normEventId)) {
         clearTimeout(this.holdTimers.get(normEventId));
       }
@@ -288,12 +319,14 @@ class ResourceEngine {
         end
       };
     } finally {
+      // Always release locks and clear the in-flight guard
       this._releaseLocks(held);
       this.inFlight.delete(normEventId);
     }
   }
 
   async commit(eventId) {
+    // Validate eventId and guard against concurrent operations on the same event
     if (eventId === undefined || eventId === null || String(eventId).trim() === '') {
       return { status: 'REJECTED', reason: 'Missing or empty eventId' };
     }
@@ -312,6 +345,7 @@ class ResourceEngine {
       let hasAnyBooking = false;
       const now = Date.now();
 
+      // Locate all resources currently held by this event and check for hold expiration
       for (const [id, res] of this.resources.entries()) {
         const b = res.bookings.find(bk => bk.eventId === normEventId);
         if (b) {
@@ -332,10 +366,12 @@ class ResourceEngine {
         return { status: 'NOT_FOUND', reason: `No reservation found for event ${normEventId}` };
       }
 
+      // Idempotent behavior: committing an already-committed event succeeds immediately
       if (isAlreadyCommitted) {
         return { status: 'COMMITTED', eventId: normEventId };
       }
 
+      // Lock the held resources while persisting to E3 and promoting state to COMMITTED
       const orderedIds = this._normalizeIds(foundResources);
       try {
         held = await this._acquireLocks(orderedIds);
@@ -343,6 +379,8 @@ class ResourceEngine {
         return { status: 'RETRY', reason: err.message || 'Lock acquisition timeout' };
       }
 
+      // Persist allocation to E3 before promoting to COMMITTED; if DB save fails, drop the
+      // in-memory reservation so memory and database never diverge
       if (this.e3 && typeof this.e3.save === 'function') {
         try {
           await this.e3.save({
@@ -361,6 +399,7 @@ class ResourceEngine {
         }
       }
 
+      // Promote bookings to permanent COMMITTED state and cancel the hold-expiry timer
       for (const id of orderedIds) {
         const res = this.resources.get(id);
         for (const b of res.bookings) {
@@ -384,6 +423,7 @@ class ResourceEngine {
   }
 
   async release(eventId) {
+    // Validate eventId and prevent concurrent operations on the same event
     if (eventId === undefined || eventId === null || String(eventId).trim() === '') {
       return { status: 'REJECTED', reason: 'Missing or empty eventId' };
     }
@@ -400,6 +440,7 @@ class ResourceEngine {
       let isCommitted = false;
       let hasAnyBooking = false;
 
+      // Gather all resources allocated to this event and whether it was already committed
       for (const [id, res] of this.resources.entries()) {
         const b = res.bookings.find(bk => bk.eventId === normEventId);
         if (b) {
@@ -420,6 +461,8 @@ class ResourceEngine {
         return { status: 'RETRY', reason: err.message || 'Lock acquisition timeout' };
       }
 
+      // Only call E3.remove() for COMMITTED allocations (RESERVED holds were never persisted);
+      // if E3.remove() fails, retain the in-memory booking so the resource isn't double-booked
       if (isCommitted && this.e3 && typeof this.e3.remove === 'function') {
         try {
           await this.e3.remove(normEventId);
@@ -428,6 +471,7 @@ class ResourceEngine {
         }
       }
 
+      // Drop all in-memory bookings and clear any pending hold timer
       this._dropBookings(normEventId);
       if (this.holdTimers.has(normEventId)) {
         clearTimeout(this.holdTimers.get(normEventId));
@@ -442,6 +486,7 @@ class ResourceEngine {
   }
 
   isFree(resourceId, start, end) {
+    // Lock-free read-only check for whether a single resource is available in [start, end)
     if (resourceId === undefined || resourceId === null) {
       return { free: false, reason: 'Missing resourceId' };
     }
@@ -462,6 +507,7 @@ class ResourceEngine {
   }
 
   loadAllocations(allocations) {
+    // Rebuild in-memory COMMITTED bookings from persisted E3 records at startup
     if (!Array.isArray(allocations)) return 0;
     let count = 0;
     for (const item of allocations) {
@@ -491,6 +537,7 @@ class ResourceEngine {
   }
 
   getBookings(resourceId) {
+    // Return a shallow copy of active bookings for a resource after purging expired holds
     const normId = String(resourceId).trim();
     const res = this.resources.get(normId);
     if (!res) return [];

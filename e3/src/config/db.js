@@ -16,11 +16,12 @@ const { Pool, Client, types } = require('pg');
 
 dotenv.config({ path: path.join(__dirname, '..', '..', '.env'), quiet: true });
 
-// 1114 = timestamp, 1082 = date, 1083 = time  -> keep as strings
+// Override pg's default Date parsing for TIMESTAMP/DATE/TIME (OIDs 1114, 1082, 1083) so
+// values stay plain strings and aren't shifted by the Node server's local time zone.
 types.setTypeParser(1114, (v) => v);
 types.setTypeParser(1082, (v) => v);
 types.setTypeParser(1083, (v) => v);
-// 20 = int8 (COUNT(*) etc.) -> number instead of string
+// Parse int8 (OID 20, returned by COUNT(*)) into a JS number instead of a string.
 types.setTypeParser(20, (v) => parseInt(v, 10));
 
 function isTestMode() {
@@ -34,6 +35,7 @@ function getDatabaseName(override) {
     (isTestMode()
       ? process.env.DB_NAME_TEST || 'event_timetable_test'
       : process.env.DB_NAME || 'event_timetable');
+  // Safety guard: refuse to run tests unless DB name ends with "_test" so real/prod data cannot be wiped.
   if (isTestMode() && !/_test$/.test(name)) {
     throw new Error(
       `Refusing to run in test mode against database "${name}". ` +
